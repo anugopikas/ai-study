@@ -8,11 +8,22 @@ export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => getStoredToken());
   const [loading, setLoading] = useState(Boolean(getStoredToken()));
 
-  const logout = useCallback(() => {
+  const clearSession = useCallback(() => {
     setStoredToken("");
     setToken("");
     setUser(null);
   }, []);
+
+  const logout = useCallback(() => {
+    const activeToken = getStoredToken();
+    if (activeToken && typeof fetch === "function") {
+      apiRequest("/auth/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${activeToken}` },
+      }).catch(() => {});
+    }
+    clearSession();
+  }, [clearSession]);
 
   const refreshProfile = useCallback(async () => {
     const activeToken = getStoredToken();
@@ -28,20 +39,27 @@ export function AuthProvider({ children }) {
       setUser(data.user || data);
       return data.user || data;
     } catch {
-      logout();
+      clearSession();
       return null;
     } finally {
       setLoading(false);
     }
-  }, [logout]);
+  }, [clearSession]);
 
   useEffect(() => {
-    if (token) {
+    if (getStoredToken()) {
       refreshProfile();
     } else {
       setLoading(false);
     }
-  }, [token, refreshProfile]);
+  }, [refreshProfile]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onUnauthorized = () => clearSession();
+    window.addEventListener("studymate:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("studymate:unauthorized", onUnauthorized);
+  }, [clearSession]);
 
   const login = useCallback(async (credentials) => {
     const data = await apiRequest("/auth/login", {
@@ -51,6 +69,7 @@ export function AuthProvider({ children }) {
     setStoredToken(data.token);
     setToken(data.token);
     setUser(data.user);
+    setLoading(false);
     return data;
   }, []);
 
@@ -62,6 +81,7 @@ export function AuthProvider({ children }) {
     setStoredToken(data.token);
     setToken(data.token);
     setUser(data.user);
+    setLoading(false);
     return data;
   }, []);
 

@@ -27,7 +27,7 @@ jest.mock("../src/models/Quiz");
 jest.mock("../src/models/QuizAttempt");
 jest.mock("../src/services/ragService", () => ({
   indexMaterialChunks: jest.fn().mockResolvedValue({ vectorIndexed: false, vectorIds: [] }),
-  askWithRag: jest.fn(),
+  askWithRag: jest.fn().mockResolvedValue({ answer: "Grounded answer", sources: [], grounded: true }),
 }));
 
 const StudyMaterial = require("../src/models/StudyMaterial");
@@ -38,7 +38,7 @@ const app = require("../src/app");
 
 const USER = { id: "507f1f77bcf86cd799439011", email: "student@example.com", name: "Student" };
 
-describe("Redis Caching Behavior", () => {
+describe("Redis Caching, Rate Limiting & Fallback Behavior", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRedisStore.clear();
@@ -74,7 +74,6 @@ describe("Redis Caching Behavior", () => {
       }),
     });
 
-    // 1. Cache Miss -> queries MongoDB and stores in Redis
     const missRes = await request(app)
       .get("/api/dashboard/stats")
       .set("Authorization", makeAuthHeader(USER));
@@ -84,7 +83,6 @@ describe("Redis Caching Behavior", () => {
     expect(missRes.body.totalMaterials).toBe(2);
     expect(mockRedisInstance.set).toHaveBeenCalledTimes(1);
 
-    // 2. Cache Hit -> serves from Redis without querying MongoDB again
     const hitRes = await request(app)
       .get("/api/dashboard/stats")
       .set("Authorization", makeAuthHeader(USER));
@@ -93,7 +91,6 @@ describe("Redis Caching Behavior", () => {
     expect(hitRes.body.cached).toBe(true);
     expect(StudyMaterial.countDocuments).toHaveBeenCalledTimes(1);
 
-    // 3. Cache Invalidation -> uploading a note clears user caches
     StudyMaterial.create.mockResolvedValue({
       _id: "507f1f77bcf86cd799439099",
       title: "Networks",
@@ -118,5 +115,24 @@ describe("Redis Caching Behavior", () => {
       `user:${USER.id}:dashboard`
     );
     expect(mockRedisStore.has(`user:${USER.id}:dashboard`)).toBe(false);
+  });
+
+  test("enforces AI rate limits with 429 and falls back gracefully when Redis errors", async () => {
+    mockRedisInstance.incr.mockResolvedValueOnce(21);
+    const limitedRes = await request(app)
+      .post("/api/ai/ask")
+      .set("Authorization", makeAuthHeader(USER))
+      .send({ question: "What is normalization?" });
+    expect(limitedRes.status).toBe(429);
+    expect(limitedRes.body.message).toMatch(/rate limit/i);
+
+    mockRedisInstance.get.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    mockRedisInstance.incr.mockRejectedValueOnce(new Error("ECONNREFUSED"));
+    const fallbackRes = await request(app)
+      .post("/api/ai/ask")
+      .set("Authorization", makeAuthHeader(USER))
+      .send({ question: "What is normalization?" });
+    expect(fallbackRes.status).toBe(200);
+    expect(fallbackRes.body.answer).toBe("Grounded answer");
   });
 });

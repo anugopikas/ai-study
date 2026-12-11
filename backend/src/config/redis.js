@@ -1,16 +1,31 @@
 const Redis = require("ioredis");
 
-let redisClient;
+let redisClient = null;
+let lastFailureAt = 0;
+const RECONNECT_COOLDOWN_MS = 15000;
 
 function getRedisClient() {
   if (!process.env.REDIS_URL) return null;
+  if (redisClient && (redisClient.status === "end" || redisClient.status === "close")) {
+    if (Date.now() - lastFailureAt < RECONNECT_COOLDOWN_MS) {
+      return null;
+    }
+    redisClient = null;
+  }
   if (!redisClient) {
+    if (lastFailureAt && Date.now() - lastFailureAt < RECONNECT_COOLDOWN_MS) {
+      return null;
+    }
     redisClient = new Redis(process.env.REDIS_URL, {
       lazyConnect: true,
       maxRetriesPerRequest: 1,
+      connectTimeout: 1500,
+      commandTimeout: 1500,
       retryStrategy: () => null,
     });
-    redisClient.on("error", () => {});
+    redisClient.on("error", () => {
+      lastFailureAt = Date.now();
+    });
   }
   return redisClient;
 }
@@ -18,9 +33,26 @@ function getRedisClient() {
 async function ensureConnected(client) {
   if (!client) return false;
   if (client.status === "wait") {
-    await client.connect();
+    try {
+      await client.connect();
+    } catch {
+      lastFailureAt = Date.now();
+      return false;
+    }
   }
   return client.status === "ready" || client.status === "connecting";
+}
+
+async function pingRedis() {
+  try {
+    const client = getRedisClient();
+    if (!(await ensureConnected(client))) return false;
+    if (typeof client.ping !== "function") return client.status === "ready";
+    const pong = await client.ping();
+    return pong === "PONG";
+  } catch {
+    return false;
+  }
 }
 
 async function cacheGet(key) {
@@ -63,9 +95,20 @@ async function cacheDeletePattern(pattern) {
   try {
     const client = getRedisClient();
     if (!(await ensureConnected(client))) return false;
-    const keys = await client.keys(pattern);
-    if (keys.length) {
-      await client.del(...keys);
+    if (typeof client.scan === "function") {
+      let cursor = "0";
+      do {
+        const [nextCursor, keys] = await client.scan(cursor, "MATCH", pattern, "COUNT", 100);
+        cursor = nextCursor;
+        if (keys.length) {
+          await client.del(...keys);
+        }
+      } while (cursor !== "0");
+    } else if (typeof client.keys === "function") {
+      const keys = await client.keys(pattern);
+      if (keys.length) {
+        await client.del(...keys);
+      }
     }
     return true;
   } catch {
@@ -89,10 +132,12 @@ async function incrementRateLimit(key, windowSeconds = 60) {
 
 function resetRedisClientForTests() {
   redisClient = null;
+  lastFailureAt = 0;
 }
 
 module.exports = {
   getRedisClient,
+  pingRedis,
   cacheGet,
   cacheSet,
   cacheDelete,

@@ -35,6 +35,14 @@ export default function ProgressPage() {
     : 0;
   const bestScore = totalAttempts ? Math.max(...percentages) : 0;
 
+  if (loading) {
+    return (
+      <div className="page center-state">
+        <div className="loader-card">Loading learning progress...</div>
+      </div>
+    );
+  }
+
   return (
     <div className="page">
       <div className="page-header">

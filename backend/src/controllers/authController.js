@@ -2,7 +2,8 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const { validateRegister, validateLogin } = require("../validators/authValidator");
-const { getJwtSecret } = require("../middleware/authMiddleware");
+const { getJwtSecret, hashToken } = require("../middleware/authMiddleware");
+const { cacheSet } = require("../config/redis");
 
 function signToken(user) {
   return jwt.sign(
@@ -92,4 +93,17 @@ async function profile(req, res, next) {
   }
 }
 
-module.exports = { register, login, profile };
+async function logout(req, res, next) {
+  try {
+    if (req.authToken) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const remaining = req.authExp ? Math.max(60, req.authExp - nowSec) : 7 * 24 * 3600;
+      await cacheSet(`blacklist:token:${hashToken(req.authToken)}`, true, remaining);
+    }
+    return res.json({ message: "Logged out successfully." });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+module.exports = { register, login, profile, logout };

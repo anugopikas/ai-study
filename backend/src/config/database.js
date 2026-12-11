@@ -7,8 +7,14 @@ async function connectDatabase() {
     throw new Error("MONGODB_URI is missing. Copy .env.example to .env and configure it.");
   }
 
+  const options = {
+    serverSelectionTimeoutMS: 8000,
+    socketTimeoutMS: 20000,
+    maxPoolSize: 10,
+  };
+
   try {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 8000 });
+    await mongoose.connect(uri, options);
     console.log("MongoDB connected");
   } catch (error) {
     if (process.env.NODE_ENV === "production") {
@@ -16,9 +22,15 @@ async function connectDatabase() {
     }
     const localUri = process.env.MONGODB_LOCAL_URI || "mongodb://127.0.0.1:27017/ai-study-assistant";
     console.warn(`MongoDB Atlas unavailable (${error.message}). Trying local MongoDB...`);
-    await mongoose.connect(localUri, { serverSelectionTimeoutMS: 4000 });
+    await mongoose.connect(localUri, { ...options, serverSelectionTimeoutMS: 4000 });
     console.log("Local MongoDB connected");
   }
 }
 
-module.exports = { connectDatabase };
+async function disconnectDatabase() {
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect();
+  }
+}
+
+module.exports = { connectDatabase, disconnectDatabase };

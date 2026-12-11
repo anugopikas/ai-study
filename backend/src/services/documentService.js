@@ -1,6 +1,8 @@
 const path = require("path");
 const pdfParse = require("pdf-parse");
 
+const MAX_EXTRACTED_CHARS = 500000;
+
 async function extractDocumentText(file, rawContent) {
   if (!file) {
     const text = (rawContent || "").trim();
@@ -19,10 +21,25 @@ async function extractDocumentText(file, rawContent) {
 
   const ext = path.extname(file.originalname || "").toLowerCase();
   if (ext === ".pdf") {
-    const parsed = await pdfParse(file.buffer);
+    let parsed;
+    try {
+      parsed = await pdfParse(file.buffer);
+    } catch {
+      const err = new Error(
+        "Could not parse the uploaded PDF. Please ensure it is a valid, unencrypted PDF file."
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
     const text = (parsed.text || "").replace(/\r\n/g, "\n").trim();
     if (!text) {
       const err = new Error("Uploaded PDF contains no extractable text.");
+      err.statusCode = 400;
+      throw err;
+    }
+    if (text.length > MAX_EXTRACTED_CHARS) {
+      const err = new Error("Extracted PDF text exceeds the 500,000 character limit.");
       err.statusCode = 400;
       throw err;
     }
@@ -34,9 +51,20 @@ async function extractDocumentText(file, rawContent) {
     };
   }
 
+  if (file.buffer.includes(0)) {
+    const err = new Error("Uploaded text file appears to contain binary data.");
+    err.statusCode = 400;
+    throw err;
+  }
+
   const text = file.buffer.toString("utf8").replace(/\r\n/g, "\n").trim();
   if (!text) {
     const err = new Error("Uploaded document is empty.");
+    err.statusCode = 400;
+    throw err;
+  }
+  if (text.length > MAX_EXTRACTED_CHARS) {
+    const err = new Error("Uploaded document exceeds the 500,000 character limit.");
     err.statusCode = 400;
     throw err;
   }
@@ -90,4 +118,4 @@ function splitTextIntoChunks(text, { chunkSize = 800, overlap = 120, pageCount =
   return chunks;
 }
 
-module.exports = { extractDocumentText, splitTextIntoChunks };
+module.exports = { extractDocumentText, splitTextIntoChunks, MAX_EXTRACTED_CHARS };

@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 const StudyMaterial = require("../models/StudyMaterial");
-const { validateMaterialUpload } = require("../validators/materialValidator");
+const { validateMaterialUpload, validateMaterialUpdate } = require("../validators/materialValidator");
 const { extractDocumentText, splitTextIntoChunks } = require("../services/documentService");
 const { indexMaterialChunks } = require("../services/ragService");
 const { deleteMaterialVectors } = require("../services/pineconeService");
@@ -9,6 +9,22 @@ const {
   setUserMaterialsCache,
   invalidateUserCaches,
 } = require("../services/cacheService");
+
+function formatMaterialSummary(material) {
+  return {
+    _id: material._id,
+    title: material.title,
+    subject: material.subject,
+    fileName: material.fileName,
+    fileType: material.fileType,
+    preview: material.preview,
+    pageCount: material.pageCount,
+    chunkCount: material.chunkCount,
+    vectorIndexed: material.vectorIndexed,
+    createdAt: material.createdAt,
+    updatedAt: material.updatedAt,
+  };
+}
 
 async function uploadMaterial(req, res, next) {
   try {
@@ -60,18 +76,7 @@ async function uploadMaterial(req, res, next) {
 
     return res.status(201).json({
       message: "Study material uploaded successfully.",
-      material: {
-        _id: material._id,
-        title: material.title,
-        subject: material.subject,
-        fileName: material.fileName,
-        fileType: material.fileType,
-        preview: material.preview,
-        pageCount: material.pageCount,
-        chunkCount: material.chunkCount,
-        vectorIndexed: material.vectorIndexed,
-        createdAt: material.createdAt,
-      },
+      material: formatMaterialSummary(material),
     });
   } catch (error) {
     return next(error);
@@ -116,6 +121,77 @@ async function getMaterialById(req, res, next) {
   }
 }
 
+async function updateMaterial(req, res, next) {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid material ID." });
+    }
+
+    const validationError = validateMaterialUpdate(req.body);
+    if (validationError) {
+      return res.status(400).json({ message: validationError });
+    }
+
+    const material = await StudyMaterial.findById(req.params.id);
+    if (!material) {
+      return res.status(404).json({ message: "Study material not found." });
+    }
+    if (String(material.userId) !== String(req.user.id)) {
+      return res.status(403).json({ message: "You do not have permission to edit this study material." });
+    }
+
+    const titleChanged = req.body.title !== undefined && req.body.title.trim() !== material.title;
+    const contentChanged = req.body.content !== undefined && req.body.content.trim() !== material.content;
+
+    if (req.body.title !== undefined) {
+      material.title = req.body.title.trim();
+    }
+    if (req.body.subject !== undefined) {
+      material.subject = req.body.subject.trim() || "General";
+    }
+    if (req.body.content !== undefined) {
+      material.content = req.body.content.trim();
+      material.preview = material.content.slice(0, 220);
+    }
+
+    if (titleChanged || contentChanged) {
+      const chunks = splitTextIntoChunks(material.content, {
+        chunkSize: 800,
+        overlap: 120,
+        pageCount: material.pageCount || 1,
+      });
+      material.chunkCount = chunks.length;
+
+      if (material.vectorIds?.length) {
+        await deleteMaterialVectors({ userId: req.user.id, vectorIds: material.vectorIds }).catch(() => {});
+      }
+
+      const indexResult = await indexMaterialChunks({
+        userId: req.user.id,
+        materialId: material._id,
+        title: material.title,
+        chunks,
+      });
+
+      material.vectorIndexed = Boolean(indexResult.vectorIndexed);
+      material.vectorIds = indexResult.vectorIds || [];
+    }
+
+    await material.save();
+    await invalidateUserCaches(req.user.id);
+
+    return res.json({
+      message: "Study material updated successfully.",
+      material: {
+        ...formatMaterialSummary(material),
+        content: material.content,
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
 async function deleteMaterial(req, res, next) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -146,5 +222,6 @@ module.exports = {
   uploadMaterial,
   listMaterials,
   getMaterialById,
+  updateMaterial,
   deleteMaterial,
 };

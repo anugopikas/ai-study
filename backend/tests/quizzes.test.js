@@ -82,7 +82,16 @@ describe("Quiz API", () => {
     expect(res.body.quiz.questions[0].explanation).toBeUndefined();
   });
 
-  test("submits quiz answers and calculates score on the backend", async () => {
+  test("rejects invalid quiz generation parameters", async () => {
+    const res = await request(app)
+      .post("/api/ai/generate-quiz")
+      .set("Authorization", makeAuthHeader(USER))
+      .send({ materialId: "507f1f77bcf86cd799439088", count: 99, difficulty: "extreme" });
+
+    expect(res.status).toBe(400);
+  });
+
+  test("submits quiz answers, rejects malformed submissions, and calculates score on the backend", async () => {
     const quizId = "507f1f77bcf86cd799439077";
     Quiz.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue({
@@ -106,6 +115,12 @@ describe("Quiz API", () => {
         ],
       }),
     });
+
+    const invalidRes = await request(app)
+      .post("/api/quizzes/submit")
+      .set("Authorization", makeAuthHeader(USER))
+      .send({ quizId, answers: [0] });
+    expect(invalidRes.status).toBe(400);
 
     QuizAttempt.create.mockResolvedValue({
       _id: "507f1f77bcf86cd799439066",

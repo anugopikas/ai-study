@@ -7,6 +7,7 @@ erDiagram
   USERS ||--o{ STUDY_MATERIALS : owns
   USERS ||--o{ QUIZZES : creates
   USERS ||--o{ QUIZ_ATTEMPTS : submits
+  USERS ||--o{ CHAT_MESSAGES : sends
   STUDY_MATERIALS ||--o{ QUIZZES : source_for
   QUIZZES ||--o{ QUIZ_ATTEMPTS : evaluated_in
 
@@ -36,6 +37,18 @@ erDiagram
     date updatedAt
   }
 
+  CHAT_MESSAGES {
+    ObjectId _id PK
+    ObjectId userId FK
+    ObjectId materialId FK
+    string role
+    string text
+    array sources
+    boolean grounded
+    date createdAt
+    date updatedAt
+  }
+
   QUIZZES {
     ObjectId _id PK
     ObjectId userId FK
@@ -61,5 +74,5 @@ erDiagram
 ```
 
 ## Storage Split
-- **MongoDB Atlas (Mongoose)**: Stores relational metadata, user accounts (`bcryptjs` hashes), extracted study material text, generated quizzes (including `answerIndex` and `explanation` kept private on the server until submission), and attempt history.
+- **MongoDB Atlas (Mongoose)**: Stores relational metadata, user accounts (`bcryptjs` hashes), extracted study material text, per-user chat history, generated quizzes (including `answerIndex` and `explanation` kept private on the server until submission), and attempt history. Compound indexes on `{ userId: 1, createdAt: -1 }` optimize per-user queries.
 - **Pinecone Vector Database**: Stores chunk embeddings (`gemini-embedding-001`, 768 dimensions) inside user-specific namespaces (`namespace(userId)`) with metadata (`userId`, `materialId`, `title`, `chunkIndex`, `pageNumber`, `text`).

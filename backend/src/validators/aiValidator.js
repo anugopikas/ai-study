@@ -6,7 +6,7 @@ function validateAskPayload(body) {
     return "A question between 1 and 1000 characters is required.";
   }
   if (materialId !== undefined && materialId !== null && materialId !== "") {
-    if (!mongoose.isValidObjectId(materialId)) {
+    if (typeof materialId !== "string" || !mongoose.isValidObjectId(materialId)) {
       return "Invalid materialId.";
     }
   }
@@ -15,7 +15,7 @@ function validateAskPayload(body) {
 
 function validateGenerateQuizPayload(body) {
   const { materialId, count, difficulty } = body || {};
-  if (!mongoose.isValidObjectId(materialId)) {
+  if (typeof materialId !== "string" || !mongoose.isValidObjectId(materialId)) {
     return "A valid materialId is required.";
   }
   if (count !== undefined) {

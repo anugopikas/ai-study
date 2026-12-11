@@ -12,4 +12,7 @@ const quizAttemptSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+quizAttemptSchema.index({ userId: 1, createdAt: -1 });
+quizAttemptSchema.index({ userId: 1, quizId: 1 });
+
 module.exports = mongoose.model("QuizAttempt", quizAttemptSchema);

@@ -17,7 +17,7 @@ flowchart TB
   subgraph Data["Databases & External AI"]
     MONGO[("MongoDB Atlas\nUsers, StudyMaterials, Quizzes, QuizAttempts")]
     REDIS[("Redis\nPer-User Cache & AI Rate Limiting")]
-    GEMINI["Google Gemini API\n(gemini-embedding-001 & gemini-2.5-flash)"]
+    GEMINI["Google Gemini API\n(gemini-embedding-001 & gemini-3.5-flash-lite)"]
     PINECONE[("Pinecone Vector DB\nPer-User Namespaced Embeddings")]
   end
 

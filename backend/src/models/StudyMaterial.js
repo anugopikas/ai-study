@@ -17,4 +17,6 @@ const studyMaterialSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+studyMaterialSchema.index({ userId: 1, createdAt: -1 });
+
 module.exports = mongoose.model("StudyMaterial", studyMaterialSchema);

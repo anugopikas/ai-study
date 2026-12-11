@@ -4,6 +4,7 @@ const path = require("path");
 const ALLOWED_EXTENSIONS = new Set([".pdf", ".txt", ".md"]);
 const ALLOWED_MIME_TYPES = new Set([
   "application/pdf",
+  "application/x-pdf",
   "text/plain",
   "text/markdown",
   "text/x-markdown",
@@ -17,7 +18,9 @@ const upload = multer({
   },
   fileFilter: (_req, file, cb) => {
     const ext = path.extname(file.originalname || "").toLowerCase();
-    if (!ALLOWED_EXTENSIONS.has(ext) || !ALLOWED_MIME_TYPES.has(file.mimetype)) {
+    const mime = (file.mimetype || "").toLowerCase();
+    const validMime = ALLOWED_MIME_TYPES.has(mime) || (ext === ".md" && mime === "");
+    if (!ALLOWED_EXTENSIONS.has(ext) || !validMime) {
       const err = new Error("Unsupported file type. Only PDF, TXT, and MD files are allowed.");
       err.statusCode = 400;
       return cb(err);

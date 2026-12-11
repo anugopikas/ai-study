@@ -34,6 +34,16 @@ describe("Authentication API", () => {
     expect(res.body.user.passwordHash).toBeUndefined();
   });
 
+  test("rejects invalid registration input", async () => {
+    const res = await request(app).post("/api/auth/register").send({
+      name: "A",
+      email: "not-an-email",
+      password: "123",
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBeTruthy();
+  });
+
   test("rejects duplicate email registration", async () => {
     User.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue({ _id: "507f1f77bcf86cd799439011", email: "ananya@example.com" }),
@@ -49,7 +59,7 @@ describe("Authentication API", () => {
     expect(res.body.message).toMatch(/already exists/i);
   });
 
-  test("rejects invalid login credentials", async () => {
+  test("logs in with valid credentials and rejects invalid credentials", async () => {
     const hash = await bcrypt.hash("correctpass", 10);
     User.findOne.mockReturnValue({
       select: jest.fn().mockResolvedValue({
@@ -60,16 +70,23 @@ describe("Authentication API", () => {
       }),
     });
 
-    const res = await request(app).post("/api/auth/login").send({
+    const badRes = await request(app).post("/api/auth/login").send({
       email: "ananya@example.com",
       password: "wrongpassword",
     });
+    expect(badRes.status).toBe(401);
+    expect(badRes.body.message).toMatch(/invalid email or password/i);
 
-    expect(res.status).toBe(401);
-    expect(res.body.message).toMatch(/invalid email or password/i);
+    const okRes = await request(app).post("/api/auth/login").send({
+      email: "ananya@example.com",
+      password: "correctpass",
+    });
+    expect(okRes.status).toBe(200);
+    expect(okRes.body.token).toBeTruthy();
+    expect(okRes.body.user.email).toBe("ananya@example.com");
   });
 
-  test("blocks unauthorized access to protected profile route", async () => {
+  test("blocks unauthorized access to protected profile route and allows logout", async () => {
     const noTokenRes = await request(app).get("/api/auth/profile");
     expect(noTokenRes.status).toBe(401);
 
@@ -90,5 +107,11 @@ describe("Authentication API", () => {
       .set("Authorization", makeAuthHeader());
     expect(okRes.status).toBe(200);
     expect(okRes.body.user.email).toBe("ananya@example.com");
+
+    const logoutRes = await request(app)
+      .post("/api/auth/logout")
+      .set("Authorization", makeAuthHeader());
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.body.message).toMatch(/logged out/i);
   });
 });

@@ -16,15 +16,19 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
+      - key: JWT_EXPIRES_IN
+        value: 7d
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-2.5-flash
+        value: gemini-3.5-flash-lite
       - key: GEMINI_EMBEDDING_MODEL
-        value: text-embedding-004
+        value: gemini-embedding-001
       - key: PINECONE_API_KEY
         sync: false
       - key: PINECONE_INDEX
         sync: false
+      - key: PINECONE_DIMENSION
+        value: 768
       - key: REDIS_URL
         sync: false

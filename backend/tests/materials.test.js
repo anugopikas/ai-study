@@ -21,6 +21,7 @@ jest.mock("../src/services/cacheService", () => ({
 const StudyMaterial = require("../src/models/StudyMaterial");
 const ragService = require("../src/services/ragService");
 const pineconeService = require("../src/services/pineconeService");
+const cacheService = require("../src/services/cacheService");
 const app = require("../src/app");
 
 const USER_A = { id: "507f1f77bcf86cd799439011", email: "a@example.com", name: "User A" };
@@ -69,7 +70,7 @@ describe("Study Materials API", () => {
     expect(ragService.indexMaterialChunks).toHaveBeenCalledTimes(1);
   });
 
-  test("rejects unsupported file upload and empty document", async () => {
+  test("rejects unsupported file, corrupt PDF, and empty document cleanly with 400", async () => {
     const badFileRes = await request(app)
       .post("/api/materials/upload")
       .set("Authorization", makeAuthHeader(USER_A))
@@ -81,12 +82,68 @@ describe("Study Materials API", () => {
     expect(badFileRes.status).toBe(400);
     expect(badFileRes.body.message).toMatch(/unsupported file type/i);
 
+    const corruptPdfRes = await request(app)
+      .post("/api/materials/upload")
+      .set("Authorization", makeAuthHeader(USER_A))
+      .attach("file", Buffer.from("not-really-a-pdf"), {
+        filename: "broken.pdf",
+        contentType: "application/pdf",
+      });
+    expect(corruptPdfRes.status).toBe(400);
+    expect(corruptPdfRes.body.message).toMatch(/could not parse/i);
+
     const emptyRes = await request(app)
       .post("/api/materials/upload")
       .set("Authorization", makeAuthHeader(USER_A))
       .send({ title: "Empty", content: "   " });
 
     expect(emptyRes.status).toBe(400);
+  });
+
+  test("edits an owned study material, re-indexes vectors, and invalidates cache", async () => {
+    const materialDoc = {
+      _id: "507f1f77bcf86cd799439099",
+      userId: USER_A.id,
+      title: "Old Title",
+      subject: "DBMS",
+      fileName: "",
+      fileType: "note",
+      content: "Old content about SQL.",
+      preview: "Old content about SQL.",
+      pageCount: 1,
+      chunkCount: 1,
+      vectorIndexed: true,
+      vectorIds: ["507f1f77bcf86cd799439099_chunk_0"],
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      updatedAt: new Date("2026-01-02T00:00:00Z"),
+      save: jest.fn().mockResolvedValue(true),
+    };
+    StudyMaterial.findById.mockResolvedValue(materialDoc);
+    ragService.indexMaterialChunks.mockResolvedValue({
+      vectorIndexed: true,
+      vectorIds: ["507f1f77bcf86cd799439099_chunk_0_v2"],
+    });
+
+    const editAsB = await request(app)
+      .put("/api/materials/507f1f77bcf86cd799439099")
+      .set("Authorization", makeAuthHeader(USER_B))
+      .send({ title: "Hacked" });
+    expect(editAsB.status).toBe(403);
+
+    const editAsA = await request(app)
+      .put("/api/materials/507f1f77bcf86cd799439099")
+      .set("Authorization", makeAuthHeader(USER_A))
+      .send({ title: "Updated DBMS", subject: "Databases", content: "Updated content on 3NF and BCNF." });
+
+    expect(editAsA.status).toBe(200);
+    expect(editAsA.body.material.title).toBe("Updated DBMS");
+    expect(editAsA.body.material.content).toBe("Updated content on 3NF and BCNF.");
+    expect(pineconeService.deleteMaterialVectors).toHaveBeenCalledWith({
+      userId: USER_A.id,
+      vectorIds: ["507f1f77bcf86cd799439099_chunk_0"],
+    });
+    expect(ragService.indexMaterialChunks).toHaveBeenCalledTimes(1);
+    expect(cacheService.invalidateUserCaches).toHaveBeenCalledWith(USER_A.id);
   });
 
   test("blocks cross-user document access and deletes vectors for owner", async () => {

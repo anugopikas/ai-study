@@ -28,4 +28,7 @@ const quizSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+quizSchema.index({ userId: 1, createdAt: -1 });
+quizSchema.index({ userId: 1, materialId: 1 });
+
 module.exports = mongoose.model("Quiz", quizSchema);

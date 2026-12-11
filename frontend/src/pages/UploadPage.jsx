@@ -1,9 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { apiRequest } from "../api/client";
 
+const ALLOWED_EXTENSIONS = [".pdf", ".txt", ".md"];
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
 export default function UploadPage() {
   const navigate = useNavigate();
+  const redirectTimerRef = useRef(null);
   const [mode, setMode] = useState("file");
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("");
@@ -12,6 +16,33 @@ export default function UploadPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  function handleFileChange(selectedFile) {
+    setError("");
+    if (!selectedFile) {
+      setFile(null);
+      return;
+    }
+    const lowerName = (selectedFile.name || "").toLowerCase();
+    const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+    if (!hasAllowedExt) {
+      setFile(null);
+      setError("Unsupported file type. Only PDF, TXT, and MD files are allowed.");
+      return;
+    }
+    if (selectedFile.size > MAX_FILE_BYTES) {
+      setFile(null);
+      setError("File is too large. Maximum allowed size is 5 MB.");
+      return;
+    }
+    setFile(selectedFile);
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -44,7 +75,7 @@ export default function UploadPage() {
       setSuccess(
         `Uploaded "${data.material?.title || title}" (${data.material?.chunkCount || 1} chunks processed).`
       );
-      setTimeout(() => navigate("/materials"), 900);
+      redirectTimerRef.current = setTimeout(() => navigate("/materials"), 900);
     } catch (err) {
       setError(err.message || "Upload failed. Please check the file and try again.");
     } finally {
@@ -70,14 +101,20 @@ export default function UploadPage() {
           <button
             type="button"
             className={`tab-btn ${mode === "file" ? "active" : ""}`}
-            onClick={() => setMode("file")}
+            onClick={() => {
+              setMode("file");
+              setError("");
+            }}
           >
-            Upload Document (PDF / TXT)
+            Upload Document (PDF / TXT / MD)
           </button>
           <button
             type="button"
             className={`tab-btn ${mode === "text" ? "active" : ""}`}
-            onClick={() => setMode("text")}
+            onClick={() => {
+              setMode("text");
+              setError("");
+            }}
           >
             Paste / Write Study Notes
           </button>
@@ -116,7 +153,7 @@ export default function UploadPage() {
                   id="mat-file"
                   type="file"
                   accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown"
-                  onChange={(e) => setFile(e.target.files?.[0] || null)}
+                  onChange={(e) => handleFileChange(e.target.files?.[0] || null)}
                 />
                 <p className="muted-text small-copy">
                   {file

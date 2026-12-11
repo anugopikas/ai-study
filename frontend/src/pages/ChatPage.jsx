@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { apiRequest } from "../api/client";
 
@@ -8,17 +8,58 @@ export default function ChatPage() {
   const [materialId, setMaterialId] = useState(searchParams.get("materialId") || "");
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
+  const [loadingMaterials, setLoadingMaterials] = useState(true);
+  const [loadingHistory, setLoadingHistory] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let active = true;
+    setLoadingMaterials(true);
     apiRequest("/materials")
       .then((data) => {
+        if (!active) return;
         const list = data.materials || data;
         setMaterials(list);
       })
-      .catch((err) => setError(err.message));
+      .catch((err) => {
+        if (active) setError(err.message || "Failed to load study materials.");
+      })
+      .finally(() => {
+        if (active) setLoadingMaterials(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  const loadHistory = useCallback(async () => {
+    try {
+      setLoadingHistory(true);
+      const query = materialId ? `?materialId=${encodeURIComponent(materialId)}` : "";
+      const data = await apiRequest(`/ai/history${query}`);
+      setMessages(data.messages || []);
+    } catch {
+      // Keep chat usable even if history fetch fails
+    } finally {
+      setLoadingHistory(false);
+    }
+  }, [materialId]);
+
+  useEffect(() => {
+    loadHistory();
+  }, [loadHistory]);
+
+  async function handleClearHistory() {
+    try {
+      setError("");
+      const query = materialId ? `?materialId=${encodeURIComponent(materialId)}` : "";
+      await apiRequest(`/ai/history${query}`, { method: "DELETE" });
+      setMessages([]);
+    } catch (err) {
+      setError(err.message || "Could not clear chat history.");
+    }
+  }
 
   async function handleAsk(event) {
     event.preventDefault();
@@ -74,7 +115,14 @@ export default function ChatPage() {
             Ask questions about your uploaded materials. Answers are grounded in retrieved chunks with references.
           </p>
         </div>
-        <Link to="/upload" className="secondary-btn">+ Add More Notes</Link>
+        <div className="header-actions">
+          {messages.length > 0 && (
+            <button type="button" className="ghost-btn" onClick={handleClearHistory} disabled={busy}>
+              Clear History
+            </button>
+          )}
+          <Link to="/upload" className="secondary-btn">+ Add More Notes</Link>
+        </div>
       </div>
 
       {error && <div className="alert error" role="alert">{error}</div>}
@@ -86,6 +134,7 @@ export default function ChatPage() {
             id="chat-material"
             value={materialId}
             onChange={(e) => setMaterialId(e.target.value)}
+            disabled={loadingMaterials}
           >
             <option value="">All my uploaded study materials</option>
             {materials.map((item) => (
@@ -97,15 +146,19 @@ export default function ChatPage() {
         </div>
 
         <div className="chat-thread" aria-live="polite">
-          {!messages.length && (
-            <div className="empty-state">
-              <strong>Ask anything from your notes</strong>
-              <p>Try: “What is normalization in DBMS?” or “Summarize key OOP concepts from my Java notes.”</p>
-            </div>
+          {loadingHistory ? (
+            <div className="loader-card">Loading conversation history...</div>
+          ) : (
+            !messages.length && (
+              <div className="empty-state">
+                <strong>Ask anything from your notes</strong>
+                <p>Try: “What is normalization in DBMS?” or “Summarize key OOP concepts from my Java notes.”</p>
+              </div>
+            )
           )}
 
           {messages.map((msg, idx) => (
-            <div key={idx} className={`chat-bubble ${msg.role} ${msg.isError ? "error-bubble" : ""}`}>
+            <div key={msg._id || idx} className={`chat-bubble ${msg.role} ${msg.isError ? "error-bubble" : ""}`}>
               <div className="bubble-role">{msg.role === "user" ? "You" : "StudyMate AI"}</div>
               <p className="bubble-text">{msg.text}</p>
               {msg.sources?.length > 0 && (
@@ -144,11 +197,11 @@ export default function ChatPage() {
             required
             disabled={busy}
           />
-          <button type="submit" className="primary-btn" disabled={busy || !materials.length}>
+          <button type="submit" className="primary-btn" disabled={busy || loadingMaterials || !materials.length}>
             {busy ? "Thinking..." : "Ask AI →"}
           </button>
         </form>
-        {!materials.length && (
+        {!loadingMaterials && !materials.length && (
           <p className="muted-text small-copy">
             You haven&apos;t uploaded any study materials yet. <Link to="/upload">Upload notes first</Link>.
           </p>

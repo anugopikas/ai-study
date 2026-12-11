@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../context/AuthContext";
@@ -9,24 +9,22 @@ export default function DashboardPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let active = true;
-    async function loadStats() {
-      try {
-        setLoading(true);
-        const data = await apiRequest("/dashboard/stats");
-        if (active) setStats(data);
-      } catch (err) {
-        if (active) setError(err.message || "Could not load dashboard stats.");
-      } finally {
-        if (active) setLoading(false);
-      }
+  const loadStats = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+      const data = await apiRequest("/dashboard/stats");
+      setStats(data);
+    } catch (err) {
+      setError(err.message || "Could not load dashboard stats.");
+    } finally {
+      setLoading(false);
     }
-    loadStats();
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
 
   if (loading) {
     return (
@@ -52,7 +50,14 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {error && <div className="alert error" role="alert">{error}</div>}
+      {error && (
+        <div className="alert error" role="alert">
+          <span>{error}</span>{" "}
+          <button type="button" className="ghost-btn small" onClick={loadStats}>
+            Retry
+          </button>
+        </div>
+      )}
 
       <section className="stats-row four-col">
         <div className="stat-card">

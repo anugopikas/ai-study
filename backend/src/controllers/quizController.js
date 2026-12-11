@@ -68,6 +68,9 @@ async function submit(req, res, next) {
     if (!quiz) {
       return res.status(404).json({ message: "Quiz not found." });
     }
+    if (!Array.isArray(quiz.questions) || quiz.questions.length === 0) {
+      return res.status(400).json({ message: "This quiz has no questions to grade." });
+    }
 
     const validationError = validateQuizSubmit(req.body, quiz.questions.length);
     if (validationError) {
