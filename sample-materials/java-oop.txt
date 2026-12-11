@@ -1,0 +1,15 @@
+Java Programming - Object-Oriented Programming (OOP)
+
+Object-Oriented Programming in Java organizes software design around objects and classes rather than functions and logic alone.
+
+1. Encapsulation:
+Wrapping fields (data) and methods (behavior) together inside a class, using private access modifiers with public getters and setters to protect internal state.
+
+2. Inheritance:
+Allows a subclass to acquire properties and methods from a superclass using the extends keyword, promoting code reuse.
+
+3. Polymorphism:
+Enables one interface or method name to take multiple forms via compile-time method overloading and runtime method overriding.
+
+4. Abstraction:
+Hiding internal implementation details while exposing only essential behavior through abstract classes and interfaces.
